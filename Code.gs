@@ -195,50 +195,12 @@ function applyDropdowns_(ss, prefSheet, names) {
     personRange.setBackground('#d0e0f0');
   }
 
-  // Columns B+: Preference dropdowns — gradient green to light gray
+  // Columns B+: Preference dropdowns
   if (numRows > 0 && numPrefs > 0) {
     prefSheet.getRange(2, 2, numRows, numPrefs).setDataValidation(rule);
-
-    // Color each preference column: most preferred = green, least = light gray
-    var colors = generateGradient_('#c6efce', '#e8e8e8', numPrefs);
-    for (var c = 0; c < numPrefs; c++) {
-      prefSheet.getRange(2, c + 2, numRows, 1).setBackground(colors[c]);
-    }
   }
 
-  // Header row color
+  // Header row styling
   prefSheet.getRange(1, 1, 1, 1 + numPrefs).setBackground('#4472c4');
   prefSheet.getRange(1, 1, 1, 1 + numPrefs).setFontColor('#ffffff');
-}
-
-/**
- * Generate a gradient of hex colors from startHex to endHex with the given number of steps.
- */
-function generateGradient_(startHex, endHex, steps) {
-  if (steps <= 1) return [startHex];
-
-  var s = hexToRgb_(startHex);
-  var e = hexToRgb_(endHex);
-  var colors = [];
-  for (var i = 0; i < steps; i++) {
-    var t = i / (steps - 1);
-    var r = Math.round(s.r + (e.r - s.r) * t);
-    var g = Math.round(s.g + (e.g - s.g) * t);
-    var b = Math.round(s.b + (e.b - s.b) * t);
-    colors.push(rgbToHex_(r, g, b));
-  }
-  return colors;
-}
-
-function hexToRgb_(hex) {
-  hex = hex.replace('#', '');
-  return {
-    r: parseInt(hex.substring(0, 2), 16),
-    g: parseInt(hex.substring(2, 4), 16),
-    b: parseInt(hex.substring(4, 6), 16)
-  };
-}
-
-function rgbToHex_(r, g, b) {
-  return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
 }
