@@ -1,3 +1,5 @@
 .clasp.json
 .claude/
 node_modules/
+participants.md
+participants_first_names.md

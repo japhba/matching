@@ -40,7 +40,8 @@ function readPreferences(ss) {
  * @param {string[]} participants  All participant names.
  */
 function writeMatching(ss, matching, participants) {
-  var sheet = getOrCreateSheet(ss, 'Results');
+  var resultsSs = getResultsSpreadsheet_();
+  var sheet = getOrCreateSheet(resultsSs, 'Results');
   sheet.clear();
 
   var rows = [['Person', 'Matched With', 'Status']];
@@ -73,7 +74,8 @@ function writeMatching(ss, matching, participants) {
  * @param {string[]} participants
  */
 function writeNoMatching(ss, participants) {
-  var sheet = getOrCreateSheet(ss, 'Results');
+  var resultsSs = getResultsSpreadsheet_();
+  var sheet = getOrCreateSheet(resultsSs, 'Results');
   sheet.clear();
 
   var rows = [
@@ -95,7 +97,8 @@ function writeNoMatching(ss, participants) {
  * @param {string[]} errors
  */
 function writeErrors(ss, errors) {
-  var sheet = getOrCreateSheet(ss, 'Results');
+  var resultsSs = getResultsSpreadsheet_();
+  var sheet = getOrCreateSheet(resultsSs, 'Results');
   sheet.clear();
 
   var rows = [['Validation Errors', '', '']];
@@ -122,4 +125,32 @@ function getOrCreateSheet(ss, name) {
     sheet = ss.insertSheet(name);
   }
   return sheet;
+}
+
+/**
+ * Get or create the separate results spreadsheet.
+ * Stored in ScriptProperties as RESULTS_SS_ID.
+ * @returns {Spreadsheet}
+ */
+function getResultsSpreadsheet_() {
+  var props = PropertiesService.getScriptProperties();
+  var ssId = props.getProperty('RESULTS_SS_ID');
+
+  if (ssId) {
+    try {
+      return SpreadsheetApp.openById(ssId);
+    } catch (e) {
+      // Spreadsheet was deleted — create a new one
+    }
+  }
+
+  var resultsSs = SpreadsheetApp.create('MATS10 Matching');
+  props.setProperty('RESULTS_SS_ID', resultsSs.getId());
+
+  // Make publicly viewable
+  DriveApp.getFileById(resultsSs.getId()).setSharing(
+    DriveApp.Access.ANYONE, DriveApp.Permission.VIEW
+  );
+
+  return resultsSs;
 }

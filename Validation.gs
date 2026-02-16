@@ -15,7 +15,7 @@ function validateInput(input) {
   const prefs = input.prefs;
 
   if (names.length === 0) {
-    errors.push('No participants found on the Preferences sheet.');
+    errors.push('No submissions found.');
     return { errors: errors, participants: [], prefLists: {} };
   }
 
@@ -98,14 +98,6 @@ function validateInput(input) {
 
       seenLower[prefLower] = true;
       resolvedPrefs.push(validSet[prefLower]); // use canonical name
-    }
-
-    // Check completeness: must list every other participant
-    for (const other of participants) {
-      if (other.toLowerCase() === personLower) continue;
-      if (!seenLower[other.toLowerCase()]) {
-        errors.push(person + ' does not list ' + other + '.');
-      }
     }
 
     prefLists[person] = resolvedPrefs;

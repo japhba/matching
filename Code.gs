@@ -1,5 +1,5 @@
 /**
- * Entry points — menu, auto-run on edit, orchestration.
+ * Entry points — menu and orchestration.
  */
 
 /**
@@ -7,38 +7,31 @@
  */
 function onOpen() {
   SpreadsheetApp.getUi()
-    .createMenu('Roommate Matching')
+    .createMenu('Teaming Up')
+    .addItem('Generate / Update Form', 'generateForm')
     .addItem('Run Matching', 'runMatching')
     .addSeparator()
-    .addItem('Load Example Data (6 people)', 'setupExampleData')
-    .addItem('Rebuild Dropdowns', 'rebuildDropdowns')
+    .addItem('Show Form URL', 'showFormUrl')
+    .addItem('View Submission Status', 'showSubmissionStatus')
+    .addSeparator()
+    .addItem('Load Example Data', 'setupExampleData')
     .addToUi();
 }
 
 /**
- * Auto-run matching when the Preferences sheet is edited.
- * Simple trigger — limited permissions but sufficient for sheet-bound scripts.
- */
-function onEdit(e) {
-  if (!e || !e.range) return;
-  var sheet = e.range.getSheet();
-  if (sheet.getName() !== 'Preferences') return;
-  if (e.range.getRow() < 2) return; // ignore header edits
-
-  runMatching();
-}
-
-/**
- * Main orchestrator: read → validate → solve → write results.
+ * Main orchestrator: read form responses → filter → validate → solve → write results.
  */
 function runMatching() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
 
   try {
-    // 1. Read preferences
-    var input = readPreferences(ss);
+    // 1. Read form responses (deduplicated by latest submission)
+    var input = readFormResponses_(ss);
 
-    // 2. Validate
+    // 2. Filter to only submitters (remove non-submitters from pref lists)
+    input = filterToSubmitters_(input);
+
+    // 3. Validate
     var validation = validateInput(input);
     if (validation.errors.length > 0) {
       console.error('Validation errors: ' + JSON.stringify(validation.errors));
@@ -46,10 +39,10 @@ function runMatching() {
       return;
     }
 
-    // 3. Run Irving's algorithm
+    // 4. Run Irving's algorithm
     var matching = irvingStableRoommates(validation.prefLists);
 
-    // 4. Write results
+    // 5. Write results
     if (matching === null) {
       console.log('No stable matching exists.');
       writeNoMatching(ss, validation.participants);
@@ -59,7 +52,8 @@ function runMatching() {
     }
   } catch (err) {
     console.error('Internal error: ' + err.message);
-    var errorSheet = getOrCreateSheet(ss, 'Results');
+    var resultsSs = getResultsSpreadsheet_();
+    var errorSheet = getOrCreateSheet(resultsSs, 'Results');
     errorSheet.clear();
     var rows = [
       ['Error', '', ''],
@@ -74,14 +68,16 @@ function runMatching() {
 }
 
 /**
- * Populate sheets with 6-person example data (Irving's paper) and run matching.
+ * Populate sheets with 6-person example data and run matching.
+ * Writes directly to a simulated responses sheet + Participants sheet.
  */
 function setupExampleData() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var props = PropertiesService.getScriptProperties();
 
   var names = ['Alice', 'Bob', 'Carol', 'Dave', 'Eve', 'Frank'];
 
-  // Preferences (Irving's 1985 paper mapping: Alice=1, Bob=2, Carol=3, Dave=4, Eve=5, Frank=6)
+  // Preferences (Irving's 1985 paper mapping)
   var prefs = [
     ['Alice', 'Carol', 'Dave', 'Bob', 'Frank', 'Eve'],
     ['Bob',   'Frank', 'Eve',  'Dave', 'Alice', 'Carol'],
@@ -101,106 +97,40 @@ function setupExampleData() {
   partSheet.getRange(1, 1, partRows.length, 1).setValues(partRows);
   partSheet.getRange(1, 1, 1, 1).setFontWeight('bold');
 
-  // 2. Preferences sheet
-  var prefSheet = getOrCreateSheet(ss, 'Preferences');
-  prefSheet.clear();
+  // 2. Simulated responses sheet (mimics form response format)
+  var responsesSheetName = 'Form Responses (Example)';
+  var respSheet = getOrCreateSheet(ss, responsesSheetName);
+  respSheet.clear();
 
-  var header = ['Person'];
+  var header = ['Timestamp', 'Your Name'];
   for (var r = 1; r < names.length; r++) {
     header.push('Preference ' + r);
   }
+
   var rows = [header];
+  var now = new Date();
   for (var j = 0; j < prefs.length; j++) {
-    rows.push(prefs[j]);
+    var row = [new Date(now.getTime() + j * 1000)]; // stagger timestamps
+    row.push(prefs[j][0]); // "Your Name"
+    for (var k = 1; k < prefs[j].length; k++) {
+      row.push(prefs[j][k]); // preferences
+    }
+    rows.push(row);
   }
-  prefSheet.getRange(1, 1, rows.length, header.length).setValues(rows);
-  prefSheet.getRange(1, 1, 1, header.length).setFontWeight('bold');
+  respSheet.getRange(1, 1, rows.length, header.length).setValues(rows);
+  respSheet.getRange(1, 1, 1, header.length).setFontWeight('bold');
 
-  // 3. Add dropdowns + coloring
-  applyDropdowns_(ss, prefSheet, names);
+  // Point ScriptProperties at this example sheet
+  props.setProperty('RESPONSES_SHEET', responsesSheetName);
 
-  // 4. Run matching
+  // 3. Run matching
   runMatching();
 
-  // Activate Preferences sheet
-  ss.setActiveSheet(prefSheet);
+  // Open results spreadsheet so the user can see output
+  var resultsSs = getResultsSpreadsheet_();
+  SpreadsheetApp.getUi().alert(
+    'Example data loaded and matching complete.\n\n' +
+    'Results are in a separate spreadsheet:\n' + resultsSs.getUrl()
+  );
 }
 
-/**
- * Rebuild dropdowns on the Preferences sheet based on the current Participants list.
- * Call this after editing the Participants sheet.
- */
-function rebuildDropdowns() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var partSheet = ss.getSheetByName('Participants');
-  if (!partSheet) {
-    SpreadsheetApp.getUi().alert('No "Participants" sheet found. Add participants there first.');
-    return;
-  }
-
-  var data = partSheet.getDataRange().getValues();
-  var names = [];
-  for (var i = 1; i < data.length; i++) {
-    var name = String(data[i][0]).trim();
-    if (name !== '') names.push(name);
-  }
-
-  if (names.length === 0) {
-    SpreadsheetApp.getUi().alert('No participants found on the Participants sheet.');
-    return;
-  }
-
-  var prefSheet = ss.getSheetByName('Preferences');
-  if (!prefSheet) {
-    // Create Preferences sheet with header
-    prefSheet = getOrCreateSheet(ss, 'Preferences');
-    var header = ['Person'];
-    for (var r = 1; r < names.length; r++) {
-      header.push('Preference ' + r);
-    }
-    prefSheet.getRange(1, 1, 1, header.length).setValues([header]);
-    prefSheet.getRange(1, 1, 1, header.length).setFontWeight('bold');
-
-    // Pre-fill Person column
-    var personCol = [];
-    for (var j = 0; j < names.length; j++) {
-      personCol.push([names[j]]);
-    }
-    prefSheet.getRange(2, 1, names.length, 1).setValues(personCol);
-  }
-
-  applyDropdowns_(ss, prefSheet, names);
-  SpreadsheetApp.getUi().alert('Dropdowns rebuilt for ' + names.length + ' participants.');
-}
-
-/**
- * Apply data-validation dropdowns and color coding to the preference columns.
- * Column A (Person) gets a dropdown with a distinct background.
- * Columns B+ get dropdowns with a gradient from green (most preferred) to light gray.
- */
-function applyDropdowns_(ss, prefSheet, names) {
-  var n = names.length;
-  var numPrefs = n - 1;
-  var numRows = n;
-
-  var rule = SpreadsheetApp.newDataValidation()
-    .requireValueInList(names, true)
-    .setAllowInvalid(false)
-    .build();
-
-  // Column A: Person dropdown — light blue
-  if (numRows > 0) {
-    var personRange = prefSheet.getRange(2, 1, numRows, 1);
-    personRange.setDataValidation(rule);
-    personRange.setBackground('#d0e0f0');
-  }
-
-  // Columns B+: Preference dropdowns
-  if (numRows > 0 && numPrefs > 0) {
-    prefSheet.getRange(2, 2, numRows, numPrefs).setDataValidation(rule);
-  }
-
-  // Header row styling
-  prefSheet.getRange(1, 1, 1, 1 + numPrefs).setBackground('#4472c4');
-  prefSheet.getRange(1, 1, 1, 1 + numPrefs).setFontColor('#ffffff');
-}
